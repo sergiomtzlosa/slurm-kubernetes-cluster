@@ -1,0 +1,87 @@
+# ============================================================
+# configmap.yaml — Slurm configuration files
+# Mounted into every pod at /etc/slurm/
+# ============================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: slurm-config
+  namespace: slurm
+data:
+  slurm.conf: |
+    # ============================================================
+    # slurm.conf — shared by ALL nodes
+    # This file MUST be identical on every node in the cluster.
+    # ============================================================
+
+    # ── Cluster identity ─────────────────────────────────────────
+    ClusterName=k8s-cluster
+    # "control-0" resolves inside all pods because there is a ClusterIP
+    # Service named "control-0" in the same namespace. kube-dns registers
+    # it as control-0.slurm.svc.cluster.local, and "slurm.svc.cluster.local"
+    # is in every pod's DNS search list — so the short name works.
+    SlurmctldHost=control-0
+
+    # ── User ─────────────────────────────────────────────────────
+    SlurmUser=slurm
+
+    # ── Daemon settings ──────────────────────────────────────────
+    SlurmctldPort=6817
+    SlurmdPort=6818
+    AuthType=auth/munge
+    CryptoType=crypto/munge
+
+    # ── Paths ────────────────────────────────────────────────────
+    SlurmdSpoolDir=/var/spool/slurm/d
+    StateSaveLocation=/var/spool/slurm/ctld
+    SlurmctldLogFile=/var/log/slurm/slurmctld.log
+    SlurmdLogFile=/var/log/slurm/slurmd.log
+    SlurmctldPidFile=/var/run/slurm/slurmctld.pid
+    SlurmdPidFile=/var/run/slurm/slurmd.pid
+
+    # ── Scheduling ───────────────────────────────────────────────
+    SchedulerType=sched/backfill
+    SelectType=select/cons_tres
+    SelectTypeParameters=CR_CPU_Memory
+
+    # ── Timeouts (seconds) ───────────────────────────────────────
+    SlurmctldTimeout=120
+    SlurmdTimeout=300
+    InactiveLimit=0
+    MinJobAge=300
+    KillWait=30
+    Waittime=0
+
+    # ── Process tracking ─────────────────────────────────────────
+    ProctrackType=proctrack/pgid
+    TaskPlugin=task/none
+
+    # ── Logging verbosity ────────────────────────────────────────
+    SlurmctldDebug=info
+    SlurmdDebug=info
+
+    # ── Return-to-service ────────────────────────────────────────
+    ReturnToService=2
+
+    # ── Mail (disabled) ──────────────────────────────────────────
+    MailProg=/bin/true
+
+    # ── Node definitions ─────────────────────────────────────────
+    # NodeName must match the pod's short hostname (set by StatefulSet).
+    # NodeAddr uses the FQDN so slurmctld can reach each worker by DNS.
+    NodeName=worker-0 NodeAddr=worker-0.worker-headless.slurm.svc.cluster.local CPUs=10 Sockets=1 CoresPerSocket=10 ThreadsPerCore=1 RealMemory=1024 State=UNKNOWN
+    NodeName=worker-1 NodeAddr=worker-1.worker-headless.slurm.svc.cluster.local CPUs=10 Sockets=1 CoresPerSocket=10 ThreadsPerCore=1 RealMemory=1024 State=UNKNOWN
+    NodeName=worker-2 NodeAddr=worker-2.worker-headless.slurm.svc.cluster.local CPUs=10 Sockets=1 CoresPerSocket=10 ThreadsPerCore=1 RealMemory=1024 State=UNKNOWN
+
+    # ── Partition (queue) ────────────────────────────────────────
+    PartitionName=main Nodes=worker-0,worker-1,worker-2 Default=YES MaxTime=INFINITE State=UP
+
+  cgroup.conf: |
+    # ============================================================
+    # cgroup.conf — disables cgroup enforcement inside containers
+    # ============================================================
+    CgroupPlugin=cgroup/v1
+    ConstrainCores=no
+    ConstrainRAMSpace=no
+    ConstrainSwapSpace=no
+    ConstrainDevices=no

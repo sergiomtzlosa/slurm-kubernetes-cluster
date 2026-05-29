@@ -1,0 +1,43 @@
+# ============================================================
+# pvcs.yaml — Shared PersistentVolumeClaims for I/O data
+#
+# data-input-pvc  : job scripts / datasets fed into the cluster
+# data-output-pvc : results written back by jobs
+#
+# Both the control pod and all worker pods mount these,
+# so jobs can read inputs and write outputs from any node.
+#
+# ACCESS MODE NOTE:
+#   ReadWriteMany (RWX) is required because multiple pods
+#   mount these PVCs simultaneously.
+#   On minikube, the csi-hostpath-driver addon provides the
+#   'csi-hostpath-sc' storage class which supports RWX.
+#   For production: NFS, CephFS, AWS EFS, GCP Filestore, Azure Files.
+# ============================================================
+
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-input-pvc
+  namespace: slurm
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: csi-hostpath-sc
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-output-pvc
+  namespace: slurm
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: csi-hostpath-sc

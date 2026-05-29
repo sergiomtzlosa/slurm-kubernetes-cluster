@@ -1,0 +1,49 @@
+# ============================================================
+# .gitignore — Slurm Kubernetes Cluster
+# ============================================================
+
+# ── Job output ───────────────────────────────────────────────
+# Results written by Slurm jobs — never commit these
+data/output/*
+!data/output/.gitkeep
+
+# ── Job input — keep example, ignore everything else ─────────
+data/input/*
+!data/input/.gitkeep
+!data/input/example_job.sh
+
+# ── Secrets ──────────────────────────────────────────────────
+# Never commit the munge key or any generated secret
+munge.key
+**/munge.key
+*.key
+
+# ── macOS ────────────────────────────────────────────────────
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# ── Editor / IDE ─────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# ── Python (job scripts) ─────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# ── Logs ─────────────────────────────────────────────────────
+*.log
+logs/
+
+# ── Kubernetes local overrides ───────────────────────────────
+# Personal kustomize overlays or local patches
+k8s/overlays/
+k8s/*.local.yaml

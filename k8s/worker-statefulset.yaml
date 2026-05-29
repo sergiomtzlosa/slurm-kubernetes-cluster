@@ -1,0 +1,135 @@
+# ============================================================
+# worker-statefulset.yaml — slurmd worker nodes
+#
+# StatefulSet with 3 replicas gives stable pod names:
+#   worker-0, worker-1, worker-2
+# which match NodeName entries in slurm.conf.
+#
+# Each pod gets its own spool PVC via volumeClaimTemplates.
+# The munge key Secret is shared (read-only) across all pods.
+# ============================================================
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: worker
+  namespace: slurm
+  labels:
+    app: slurm-worker
+spec:
+  serviceName: worker-headless    # must match the headless Service name
+  replicas: 3
+  selector:
+    matchLabels:
+      app: slurm-worker
+  # ── Ordered startup: wait for each pod to be Ready ─────────
+  podManagementPolicy: OrderedReady
+  template:
+    metadata:
+      labels:
+        app: slurm-worker
+    spec:
+      subdomain: worker-headless  # enables stable DNS per pod
+
+      # ── Init container: install munge key ────────────────────
+      initContainers:
+        - name: munge-init
+          image: debian:12-slim
+          command:
+            - bash
+            - -c
+            - |
+              set -e
+              mkdir -p /etc/munge
+              cp /munge-secret/munge.key /etc/munge/munge.key
+              chown -R 107:107 /etc/munge   # 107 = munge uid in Debian 12
+              chmod 700 /etc/munge
+              chmod 400 /etc/munge/munge.key
+              echo "munge key installed"
+          volumeMounts:
+            - name: munge-secret
+              mountPath: /munge-secret
+              readOnly: true
+            - name: munge-key
+              mountPath: /etc/munge
+
+      containers:
+        - name: slurmd
+          # ── Replace with your built image ──────────────────────
+          # Build: docker build -f worker/Dockerfile -t slurm-worker:latest .
+          # Push:  docker push <registry>/slurm-worker:latest
+          image: slurm-worker:latest
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: slurmd
+              containerPort: 6818
+              protocol: TCP
+
+          env:
+            - name: INPUT_PATH
+              value: /data/input
+            - name: OUTPUT_PATH
+              value: /data/output
+            - name: CONTROL_HOST
+              value: control-0.control-headless.slurm.svc.cluster.local
+
+          # ── Liveness / Readiness ──────────────────────────────
+          readinessProbe:
+            exec:
+              command: ["pgrep", "slurmd"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["pgrep", "slurmd"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          volumeMounts:
+            # Slurm config (read-only from ConfigMap)
+            - name: slurm-config
+              mountPath: /etc/slurm
+              readOnly: true
+            # Munge key (populated by init container)
+            - name: munge-key
+              mountPath: /etc/munge
+            # Per-pod spool directory (from volumeClaimTemplates)
+            - name: worker-spool
+              mountPath: /var/spool/slurm/d
+            # Shared I/O data (ReadWriteMany required for shared PVCs)
+            - name: data-input
+              mountPath: /data/input
+            - name: data-output
+              mountPath: /data/output
+
+      volumes:
+        - name: slurm-config
+          configMap:
+            name: slurm-config
+        - name: munge-secret
+          secret:
+            secretName: munge-key
+        - name: munge-key
+          emptyDir: {}
+        - name: data-input
+          persistentVolumeClaim:
+            claimName: data-input-pvc
+        - name: data-output
+          persistentVolumeClaim:
+            claimName: data-output-pvc
+
+  # ── Per-pod spool PVC ────────────────────────────────────────
+  # Each worker gets its own isolated spool directory.
+  volumeClaimTemplates:
+    - metadata:
+        name: worker-spool
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+        # storageClassName: standard   # uncomment and set for your cluster

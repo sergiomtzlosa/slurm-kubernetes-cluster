@@ -1,0 +1,23 @@
+# ============================================================
+# kustomization.yaml — apply the full cluster with:
+#   kubectl apply -k k8s/
+#
+# Resources are applied in the order listed below.
+#
+# NOTE: munge-secret.yaml is intentionally NOT listed here.
+# The munge key Secret is always created by launch.sh (or
+# gen-munge-secret.sh) before this kustomization runs.
+# Including the placeholder file would overwrite the real key.
+# ============================================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: slurm
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - pvcs.yaml
+  - services.yaml
+  - control-statefulset.yaml
+  - worker-statefulset.yaml

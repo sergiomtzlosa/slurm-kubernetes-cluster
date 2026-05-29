@@ -1,0 +1,74 @@
+# ============================================================
+# services.yaml — Kubernetes Services for the Slurm cluster
+#
+# control-headless : headless — required by StatefulSet for per-pod DNS
+#                    control-0.control-headless.slurm.svc.cluster.local
+# worker-headless  : headless — required by StatefulSet for per-pod DNS
+#                    worker-{0,1,2}.worker-headless.slurm.svc.cluster.local
+# control-0        : ClusterIP named exactly "control-0" so that kube-dns
+#                    makes the short name "control-0" resolvable inside all
+#                    pods (search domain: slurm.svc.cluster.local).
+#                    Slurm 22.05 resolves SlurmctldHost by name — this is
+#                    what makes workers able to reach slurmctld.
+# ============================================================
+
+# ── Headless service for the control StatefulSet ─────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: control-headless
+  namespace: slurm
+  labels:
+    app: slurm-control
+spec:
+  clusterIP: None
+  selector:
+    app: slurm-control
+  ports:
+    - name: slurmctld
+      port: 6817
+      targetPort: 6817
+      protocol: TCP
+
+---
+# ── Headless service for the worker StatefulSet ──────────────
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker-headless
+  namespace: slurm
+  labels:
+    app: slurm-worker
+spec:
+  clusterIP: None
+  selector:
+    app: slurm-worker
+  ports:
+    - name: slurmd
+      port: 6818
+      targetPort: 6818
+      protocol: TCP
+
+---
+# ── ClusterIP service named "control-0" ──────────────────────
+# Naming this service "control-0" means kube-dns registers it as:
+#   control-0.slurm.svc.cluster.local
+# Since "slurm.svc.cluster.local" is in every pod's DNS search list,
+# the short name "control-0" resolves to this service's ClusterIP.
+# This is what allows SlurmctldHost=control-0 to work in slurm.conf.
+apiVersion: v1
+kind: Service
+metadata:
+  name: control-0
+  namespace: slurm
+  labels:
+    app: slurm-control
+spec:
+  type: ClusterIP
+  selector:
+    app: slurm-control
+  ports:
+    - name: slurmctld
+      port: 6817
+      targetPort: 6817
+      protocol: TCP

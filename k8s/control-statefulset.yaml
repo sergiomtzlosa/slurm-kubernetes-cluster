@@ -1,0 +1,133 @@
+# ============================================================
+# control-statefulset.yaml — slurmctld control node
+#
+# StatefulSet with 1 replica so the pod gets a stable name:
+#   control-0
+# which matches SlurmctldHost=control-0 in slurm.conf.
+# ============================================================
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: control
+  namespace: slurm
+  labels:
+    app: slurm-control
+spec:
+  serviceName: control-headless   # must match the headless Service name
+  replicas: 1
+  selector:
+    matchLabels:
+      app: slurm-control
+  template:
+    metadata:
+      labels:
+        app: slurm-control
+    spec:
+      # ── Hostname ─────────────────────────────────────────────
+      # subdomain must match serviceName so the pod gets:
+      #   control-0.control-headless.slurm.svc.cluster.local
+      subdomain: control-headless
+
+      # ── Init container: install munge key ────────────────────
+      # Copies the key from the Secret into the munge volume and
+      # sets the correct ownership/permissions before the main
+      # container starts.
+      initContainers:
+        - name: munge-init
+          image: debian:12-slim
+          command:
+            - bash
+            - -c
+            - |
+              set -e
+              mkdir -p /etc/munge
+              cp /munge-secret/munge.key /etc/munge/munge.key
+              chown -R 107:107 /etc/munge   # 107 = munge uid in Debian 12
+              chmod 700 /etc/munge
+              chmod 400 /etc/munge/munge.key
+              echo "munge key installed"
+          volumeMounts:
+            - name: munge-secret
+              mountPath: /munge-secret
+              readOnly: true
+            - name: munge-key
+              mountPath: /etc/munge
+
+      containers:
+        - name: slurmctld
+          # ── Replace with your built image ──────────────────────
+          # Build: docker build -f control/Dockerfile -t slurm-control:latest .
+          # Push:  docker push <registry>/slurm-control:latest
+          image: slurm-control:latest
+          imagePullPolicy: IfNotPresent
+
+          ports:
+            - name: slurmctld
+              containerPort: 6817
+              protocol: TCP
+
+          env:
+            - name: INPUT_PATH
+              value: /data/input
+            - name: OUTPUT_PATH
+              value: /data/output
+
+          # ── Liveness / Readiness ──────────────────────────────
+          readinessProbe:
+            exec:
+              command: ["sinfo", "-h"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 5
+          livenessProbe:
+            exec:
+              command: ["sinfo", "-h"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+
+          volumeMounts:
+            # Slurm config (read-only from ConfigMap)
+            - name: slurm-config
+              mountPath: /etc/slurm
+              readOnly: true
+            # Munge key (populated by init container)
+            - name: munge-key
+              mountPath: /etc/munge
+            # Persistent slurmctld state (job queue survives pod restarts)
+            - name: slurm-state
+              mountPath: /var/spool/slurm/ctld
+            # Shared I/O data
+            - name: data-input
+              mountPath: /data/input
+            - name: data-output
+              mountPath: /data/output
+
+      volumes:
+        - name: slurm-config
+          configMap:
+            name: slurm-config
+        - name: munge-secret
+          secret:
+            secretName: munge-key
+        - name: munge-key
+          emptyDir: {}          # init container writes here; main container reads
+        - name: data-input
+          persistentVolumeClaim:
+            claimName: data-input-pvc
+        - name: data-output
+          persistentVolumeClaim:
+            claimName: data-output-pvc
+
+  # ── Persistent volume for slurmctld state ──────────────────
+  volumeClaimTemplates:
+    - metadata:
+        name: slurm-state
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 1Gi
+        # storageClassName: standard   # uncomment and set for your cluster
